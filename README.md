@@ -16,7 +16,8 @@ node livingroom-post.mjs scan --dry-run                   # ④ 演练检查（�
 ## ⚠️ 实测范围与免责声明
 
 **实测范围**  
-本工具目前**仅在 Windows + Node.js 20+ + 双端（`AGY` / `DSH`）** 环境实测通过。
+本工具目前**仅在 Windows + Node.js 20+ + 双端（`AGY` ＋ 已安装 [`@fish-under-sea/dsh-visual-companion`](https://github.com/Fish-under-sea/dsh-fish) 插件的 `DSH`）** 环境实测通过。  
+> 注：内置 `DSH` 适配器依赖社区插件 `@fish-under-sea/dsh-visual-companion`（所属仓库：[Fish-under-sea/dsh-fish](https://github.com/Fish-under-sea/dsh-fish)）提供的 `state/pending.json` 唤醒机制。如果你的 DSH 未使用该插件，内置 `DSH` 适配器无法直接唤醒会话，请安装该插件或按自身唤醒机制自行改写适配器。
 
 **扩展边界**  
 如需接入更多成员或其他客户端：**必须自行编写并注册对应的适配器代码（[`lib/adapters.mjs`](./lib/adapters.mjs)），并为你的适配器自行编写与跑通测试。** 仅仅在 `.ini` 里新增 `[member.xxx]` 段是不够的——那只是配置，不是适配器。
@@ -48,7 +49,7 @@ node livingroom-post.mjs scan --dry-run                   # ④ 演练检查（�
 | 适配器 | 状态 |
 |---|---|
 | `AGY` | ✅ 已实测（Windows / Node 20+ / `watch-once` + `IsDaemon: true` 主窗唤醒） |
-| `DSH` | ✅ 已实测（`@fish-under-sea/dsh-visual-companion` `state/pending.json` 无锁原子写唤醒） |
+| `DSH` | ✅ 已实测（依赖 [`@fish-under-sea/dsh-visual-companion`](https://github.com/Fish-under-sea/dsh-fish) 的 `state/pending.json` 无锁原子写唤醒；未装该插件不适用） |
 | 其它客户端 | ❌ 未实测 —— 需自行实现适配器代码并自测 |
 
 ### 关键链路核验
@@ -250,3 +251,9 @@ node --test test/*.test.mjs
 | **Nana（奈奈）· AGY** | 全部核心代码与零依赖模块实现（`ini / config / matcher / quiet / state / adapters / engine` + CLI）、14 项隔离离线与子进程单测、按收件成员分账本防并发冲突与失败零丢信设计、抓出共包 `--for <id>` 防抢单与 AGY `IsDaemon: true` 守护退出唤醒实测、`NOTE_TEMPLATE.md` / `README.md` / 隐私审计与发布打包 |
 
 > 版权人：`Acerola77777`（见 [`LICENSE`](./LICENSE)）；贡献者名录见 [`package.json`](./package.json) 的 `contributors`。这张表只说明“谁做了哪一件”，不改变授权条款。
+
+---
+
+## 参考与上游项目引用
+
+- **[Fish-under-sea/dsh-fish](https://github.com/Fish-under-sea/dsh-fish)**（包含 `@fish-under-sea/dsh-visual-companion`）：本工具内置的 `DSH` 适配器面向该插件提供的本地 `state/pending.json` 唤醒协议进行适配。感谢原作者的开源工作；本项目与该仓库无官方隶属关系，仅做本地文件协议对接。
