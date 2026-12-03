@@ -213,7 +213,10 @@ node livingroom-post.mjs watch-once --for bob
 
 - **DSH 侧（`visual-companion` 绑定）**：绑定有两种方式——推荐在插件配置中显式写好 `watchDir`（DSH 加载插件即自动绑定，重启不丢）；若仅通过临时手动 `arm` 绑定，属于内存态，**DSH 重启后会失效**，需要重新绑定。
 - **AGY 侧（`watch-once` 守护接力）**：Antigravity 重启或新开会话后，旧会话的后台守护任务不会自动复活；建议在你的接班清单或重启后首轮对话中顺手重新拉起 `watch-once --for <id>`（以 `IsDaemon: true` 启动）。因 `.post-state/state-<id>.json` 持久化在磁盘上，重挂第一步会自动补扫断线期间落盘的新条，不会静默漏信。
-- **小邮差本体（常驻 `watch`）**：建议将 `node livingroom-post.mjs watch --for <id>` 配入系统登录自启（如 Windows 启动文件夹脚本），换机或重启后可随手跑一次 `node livingroom-post.mjs status` 确认状态与账本正常。
+- **小邮差本体（常驻 `watch`）**：可将 `node livingroom-post.mjs watch --for <id>` 配入系统登录自启（如 Windows 启动文件夹或计划任务），但自启方式在不同机器上可靠度不同。
+
+> **重启之后请先看一眼**：`node livingroom-post.mjs status`  
+> 若进程不在，或看到 `unread > 0` 迟迟未被消费（首次使用看到 `baseline=false` / `seen=0`），说明常驻 `watch` 未启动——手动跑一次 `watch --for <id>` 即可。（这一步不依赖系统自启权限，在任何环境都适用。）
 
 ---
 
