@@ -207,6 +207,16 @@ node livingroom-post.mjs watch-once --for bob
 
 ---
 
+## 重启 / 换机之后
+
+这类本地守护工具最大的失效方式往往不是代码 Bug，而是**某次重启之后没人发现某一段链条停了**。重启或换机后建议对照检查以下三段：
+
+- **DSH 侧（`visual-companion` 绑定）**：绑定有两种方式——推荐在插件配置中显式写好 `watchDir`（DSH 加载插件即自动绑定，重启不丢）；若仅通过临时手动 `arm` 绑定，属于内存态，**DSH 重启后会失效**，需要重新绑定。
+- **AGY 侧（`watch-once` 守护接力）**：Antigravity 重启或新开会话后，旧会话的后台守护任务不会自动复活；建议在你的接班清单或重启后首轮对话中顺手重新拉起 `watch-once --for <id>`（以 `IsDaemon: true` 启动）。因 `.post-state/state-<id>.json` 持久化在磁盘上，重挂第一步会自动补扫断线期间落盘的新条，不会静默漏信。
+- **小邮差本体（常驻 `watch`）**：建议将 `node livingroom-post.mjs watch --for <id>` 配入系统登录自启（如 Windows 启动文件夹脚本），换机或重启后可随手跑一次 `node livingroom-post.mjs status` 确认状态与账本正常。
+
+---
+
 ## 扩展其他客户端
 
 内置适配器仅覆盖实测过的 `AGY` 与 `DSH`。如需接入其他客户端（例如 `CLAUDE`、`CODEX` 等），请在 `lib/adapters.mjs` 中通过 `createAdapterRegistry` 注册自定义适配器并自行编写测试验证：
