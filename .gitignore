@@ -1,0 +1,13 @@
+# 本机私有配置（含 DSH 绑定目录与 session_id，严禁提交到开源仓库）
+livingroom-post.ini
+
+# 运行时状态与日志（seen 账本、熔断计数、静默积压留痕）
+.post-state/
+
+# 临时文件与系统垃圾
+*.tmp
+*.tmp.*
+*.bak
+*.log
+.DS_Store
+Thumbs.db
