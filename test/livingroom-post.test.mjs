@@ -16,6 +16,7 @@ import {
   processTargetBatch,
   SlidingBatchDebouncer,
   runWatchOnce,
+  runWatchForever,
   inspectStatus,
 } from '../lib/engine.mjs';
 
@@ -634,4 +635,135 @@ test('14. CLI 实弹：--help、缺失默认 ini 返回非 0、跨 cwd 启动仍
     await env.cleanup();
   }
 });
+
+test('15. 全量兜底扫描快路径：大量已 seen 冷文件跳过串行 sleep，新改动文件依然即时抓出', async () => {
+  const env = await makeTempEnv();
+  try {
+    const dayDir = path.join(env.roomDir, '2026-12', '2026-12-03');
+    for (let i = 0; i < 25; i++) {
+      await writeFile(path.join(dayDir, `old-${String(i).padStart(2, '0')}-nana.md`), `> 状态：需要看\n旧信 ${i}`, 'utf8');
+    }
+    await writeFile(
+      path.join(env.scriptDir, 'livingroom-post.ini'),
+      buildIni({ dshDir: env.dshDir }),
+      'utf8'
+    );
+    const cfg = loadConfig({ scriptDir: env.scriptDir });
+    await ensureMemberBaseline({ config: cfg, targetMember: cfg.members.sisi, log: () => {} });
+
+    // 25 个冷文件如果串行 sleep(80ms) 至少需要 2000ms；快路径应在 <500ms 内完成
+    const t0 = Date.now();
+    const resNoop = await processTargetBatch({
+      config: cfg,
+      targetMember: cfg.members.sisi,
+      candidateRelPaths: null,
+      now: new Date(2026, 11, 3, 16, 0, 0),
+      stabilityDelayMs: 80,
+      log: () => {},
+    });
+    const elapsed = Date.now() - t0;
+    assert.equal(resNoop.action, 'noop');
+    assert.ok(elapsed < 600, `快路径全量扫描耗时过高: ${elapsed}ms`);
+
+    // 写入 1 封新信后，全量扫描应迅速精准投递
+    await writeFile(path.join(dayDir, 'fresh-nana.md'), '> 状态：需要看\n最新信', 'utf8');
+    const resNew = await processTargetBatch({
+      config: cfg,
+      targetMember: cfg.members.sisi,
+      candidateRelPaths: null,
+      now: new Date(2026, 11, 3, 16, 1, 0),
+      stabilityDelayMs: 50,
+      log: () => {},
+    });
+    assert.equal(resNew.action, 'delivered');
+    assert.equal(resNew.deliverables.length, 1);
+    assert.ok(resNew.deliverables[0].relPath.endsWith('fresh-nana.md'));
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test('16. SlidingBatchDebouncer 的 maxWaitMs 防止持续事件引发滑动防抖饥饿', async () => {
+  const batches = [];
+  const debouncer = new SlidingBatchDebouncer(80, (batch) => {
+    batches.push({ at: Date.now(), batch });
+  }, { maxWaitMs: 160 });
+
+  const start = Date.now();
+  // 每 40ms 不断追加事件（小于 80ms grace），如果没有 maxWaitMs 将永远无法触发
+  for (let i = 0; i < 6; i++) {
+    debouncer.add(`2026-12/tick-${i}-nana.md`);
+    await new Promise((r) => setTimeout(r, 40));
+  }
+  await new Promise((r) => setTimeout(r, 120));
+  debouncer.close();
+
+  assert.ok(batches.length >= 1, 'maxWaitMs 到期应强制触发至少一次 flush');
+  assert.ok(batches[0].at - start < 240, `首次强制触发不应被无限拖延，实际 ${batches[0].at - start}ms`);
+});
+
+test('17. runWatchForever 常驻模式：作者自写不干扰、忙时不丢批次、兜底轮询排除防抖中文件', async () => {
+  const env = await makeTempEnv();
+  try {
+    const dayDir = path.join(env.roomDir, '2026-12', '2026-12-03');
+    await writeFile(
+      path.join(env.scriptDir, 'livingroom-post.ini'),
+      buildIni({ dshDir: env.dshDir, graceSeconds: 0.1, fallbackPollSeconds: 0.25 }),
+      'utf8'
+    );
+    const cfg = loadConfig({ scriptDir: env.scriptDir });
+    await ensureMemberBaseline({ config: cfg, targetMember: cfg.members.sisi, log: () => {} });
+
+    const delivered = [];
+    // 用略慢的自定义 DSH 适配器制造真实 busy 窗口，验证忙时新到批次不被静默丢弃
+    const adapters = createAdapterRegistry({
+      DSH: async ({ text, items }) => {
+        await new Promise((r) => setTimeout(r, 120));
+        delivered.push({ items: items.map((i) => i.relPath), text });
+        return { delivered: true, client: 'DSH', text };
+      },
+    });
+
+    const controller = new AbortController();
+    const watchPromise = runWatchForever({
+      config: cfg,
+      targetMemberId: 'sisi',
+      stabilityDelayMs: 10,
+      adapters,
+      signal: controller.signal,
+      nowFn: () => new Date(2026, 11, 3, 17, 0, 0),
+      log: () => {},
+    });
+
+    await new Promise((r) => setTimeout(r, 60));
+    // sisi 自己写信不应干扰
+    await writeFile(path.join(dayDir, 'self-note-sisi.md'), '> 状态：需要看\n自己写', 'utf8');
+    // 第一封 nana 来信触发投递（进入 120ms busy 窗口）
+    await writeFile(path.join(dayDir, 'first-nana.md'), '> 状态：需要看\n第一封', 'utf8');
+    await new Promise((r) => setTimeout(r, 140));
+    // 在 busy 期间立刻落第二封 nana 来信
+    await writeFile(path.join(dayDir, 'second-nana.md'), '> 状态：需要看\n第二封', 'utf8');
+
+    // 等待两封都投递完成
+    const deadline = Date.now() + 2500;
+    while (Date.now() < deadline) {
+      const allRel = delivered.flatMap((d) => d.items);
+      if (allRel.some((p) => p.endsWith('first-nana.md')) && allRel.some((p) => p.endsWith('second-nana.md'))) {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 50));
+    }
+
+    controller.abort();
+    await watchPromise;
+
+    const allDelivered = delivered.flatMap((d) => d.items);
+    assert.ok(allDelivered.some((p) => p.endsWith('first-nana.md')), '应投递 first-nana.md');
+    assert.ok(allDelivered.some((p) => p.endsWith('second-nana.md')), 'busy 期间落下的 second-nana.md 绝不能被吞');
+    assert.ok(!allDelivered.some((p) => p.endsWith('self-note-sisi.md')), '不应向作者本人推送');
+  } finally {
+    await env.cleanup();
+  }
+});
+
 

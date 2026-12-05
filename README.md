@@ -56,7 +56,7 @@ node livingroom-post.mjs scan --dry-run                   # ④ 演练检查（�
 
 | 核验项 | 状态 | 实测方式 |
 |---|---|---|
-| 离线单元与 CLI 集成测试 | ✅ `14/14` | `node --test test/livingroom-post.test.mjs`（`os.tmpdir()` 完全隔离，含 `fs.watch` 与跨 `cwd` 子进程） |
+| 离线单元与 CLI 集成测试 | ✅ `17/17` | `node --test test/livingroom-post.test.mjs`（`os.tmpdir()` 完全隔离，含 `fs.watch` 与跨 `cwd` 子进程） |
 | `→ DSH` 真实唤醒闭环 | ✅ 真机通过 | `watch --for alice` 8 秒防抖 → `.tmp + rename` 原子写 `state/pending.json`（无残留 `.tmp`）→ 实测 `wakes=1, agent.followup` 唤醒读条 |
 | `→ AGY` 真实唤醒闭环 | ✅ 真机通过 | 主窗以 `IsDaemon: true` 挂起 `watch-once --for bob`：平时不锁用户输入栏、0 模型消耗，落新条 8 秒后正常退出码 `0` 并自动高优先级唤醒主窗 |
 | 首启基线防刷屏（`baseline_on_start`） | ✅ 真机通过 | 首次 `init-baseline` 录入 45+ 份历史条子，0 误推 |

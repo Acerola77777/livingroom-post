@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.1.1 (2026-12-05)
+
+常驻守望可靠性与性能热修版本 —— 针对真机高密度运行中暴露的常驻漏投、长时间 `busy` 阻塞与防抖饥饿风险完成四项根治修复。
+
+### 修复与优化
+- **全量兜底扫描冷文件快路径（性能大幅提升）**：`processTargetBatch` 在全量兜底扫描（`candidateRelPaths === null`）时，对已入账（`state.seen`）且 `stat(size, mtimeMs)` 未变的冷文件直接秒过，不再对几十上百个历史文件逐个串行 `sleep(stabilityDelayMs)`，避免 `fallback_poll_seconds` 周期内长时间占据 `busy = true`；实时 `fs.watch` 批次仍完整执行稳定性与 `sha256` 校验。
+- **常驻模式补齐防吞队列与不稳定重试**：修复 `runWatchForever` 忙时直接 `return` 静默丢弃新到批次的隐患，补齐 `queuedPaths` 与 `queuedFullScan` 补跑队列；并将启动或扫描瞬间遇到正在写入（`unstablePaths`）的文件自动回塞 `debouncer` 重试。
+- **过滤作者自写自扰**：常驻 `watcher` 仅在目标成员中存在非作者收件人时才入队，避免作者保存自己的条子反复重置防抖计时器。
+- **防滑动防抖饥饿与无阻塞兜底轮询**：为 `SlidingBatchDebouncer` 增加 `maxWaitMs` 硬上限（默认 `max(graceMs * 3, 25000)`）；移除 `fallbackTimer` 中 `debouncer.pending.size === 0` 的死锁门禁，改为透传 `excludeRelPaths` 仅跳过此刻正在宽限期倒计时的新文件，其他历史漏网文件不再被阻断。
+
+### 测试
+- 新增 3 条离线回归单测（`Test 15` 全量快路径、`Test 16` `maxWaitMs` 防防抖饥饿、`Test 17` 常驻模式忙时防吞与作者自写隔离），全部 **`17/17`** 全绿。
+
 ## v0.1.0 (2026-12-03)
 
 首个公开发布版本 —— 已在 **Windows + Node.js 20+ + 双端（AGY / DSH）** 环境完成离线单测与真机双向闭环验收。

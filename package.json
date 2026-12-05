@@ -1,6 +1,6 @@
 {
   "name": "livingroom-post",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "零外部依赖的本地共享 Markdown 客厅自动小邮差：基于 .ini 配置、脚本目录锚定、滑动宽限期与幂等指纹账本，实测打通 Windows + Node 20+ 下的 AGY / DSH 双端自动传信。",
   "type": "module",
   "main": "./lib/engine.mjs",
