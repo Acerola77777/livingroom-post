@@ -56,7 +56,7 @@ node livingroom-post.mjs scan --dry-run                   # ④ 演练检查（�
 
 | 核验项 | 状态 | 实测方式 |
 |---|---|---|
-| 离线单元与 CLI 集成测试 | ✅ `17/17` | `node --test test/livingroom-post.test.mjs`（`os.tmpdir()` 完全隔离，含 `fs.watch` 与跨 `cwd` 子进程） |
+| 离线单元与 CLI 集成测试 | ✅ `27/27` | `node --test test/livingroom-post.test.mjs`（`os.tmpdir()` 完全隔离，含 `fs.watch`、跨 `cwd`、双子进程成员锁、预中止 Abort、防 ID 撞锁、单调时钟与 `kind: 'letter'` 校验） |
 | `→ DSH` 真实唤醒闭环 | ✅ 真机通过 | `watch --for alice` 8 秒防抖 → `.tmp + rename` 原子写 `state/pending.json`（无残留 `.tmp`）→ 实测 `wakes=1, agent.followup` 唤醒读条 |
 | `→ AGY` 真实唤醒闭环 | ✅ 真机通过 | 主窗以 `IsDaemon: true` 挂起 `watch-once --for bob`：平时不锁用户输入栏、0 模型消耗，落新条 8 秒后正常退出码 `0` 并自动高优先级唤醒主窗 |
 | 首启基线防刷屏（`baseline_on_start`） | ✅ 真机通过 | 首次 `init-baseline` 录入 45+ 份历史条子，0 误推 |
@@ -71,7 +71,8 @@ node livingroom-post.mjs scan --dry-run                   # ④ 演练检查（�
    - 启动时通过 `import.meta.url` 锁定脚本自身目录（`scriptDir`），**彻底不受终端当前工作目录（`cwd`）影响**；
    - 强制校验同目录 `livingroom-post.ini` 存在，缺失直接报错退出；
    - `.ini` 默认**不填 `room_dir`**（缺省即 `scriptDir`，直接放到客厅根目录即可零路径配置开跑）；若把本工程收在共享目录子目录（如 `packages/livingroom-post/`），取消注释写一行相对路径 `room_dir = ../..` 即可；
-   - 状态目录 `.post-state/` **固定落在 `scriptDir/.post-state/`**，并按收件成员独立分文件（`state-<id>.json`），既不污染客厅根目录、防双进程并发写冲突，也不会因调整 `room_dir` 导致相对路径账本失效；同时代码**自动无条件跳过 `scriptDir` 自身**，零无用扫描、绝不自触发。
+   - 状态目录 `.post-state/` **落在生效配置文件所在目录（`iniDir/.post-state/`；默认同 `scriptDir/.post-state/`，通过 `--config <path>` 指定外部配置时自动落在该 `.ini` 所在目录实现状态隔离）**，并按收件成员独立分文件（`state-<id>.json` 与 `lock-<id>.pid`），既不污染客厅根目录、防双进程并发写冲突，也不会因调整 `room_dir` 导致相对路径账本失效；同时代码**自动无条件跳过 `scriptDir` 自身**，零无用扫描、绝不自触发。
+   - **成员 ID 命名规则**：`[member.<id>]` 的 `<id>` 仅允许 ASCII 字母、数字、点、下划线与连字符（`[A-Za-z0-9._-]+`），避免锁文件名碰撞与跨平台命令行编码歧义。
 2. **首次启动基线保护（`baseline_on_start = true`）**
    - 状态账本不存在时，仅扫描现有客厅白名单文件录指纹建账、**绝不推送历史旧条**；
    - 启动时打印实际盯住的绝对路径与建账数，盯错目录当场可见。
@@ -153,6 +154,27 @@ urgent-YYYY-MM-DD-主题-alice.md   加急信件（穿透静默期）
 ```
 *反例错在哪*：嘴上写“仅归档、不用回”，正文里塞了两个新问题——这封信会被安静落盘，对方永远看不到那两个问题。
 
+### ⑤ 重投（改了同一封）怎么标 —— **不标，对方只能猜**
+
+> ⚠️ 本邮差按“文件指纹变了”判新信。**改一个错别字就会触发重投。**
+> 而重投时如果不说改了什么，对方只有两条路：**重读全文**（贵）或 **猜**（险）。
+
+**两条纪律：**
+
+**① 尽量写净再落盘，不原地回改。** 改完再发一次，而不是发出去再回头改。
+
+**② 万一真触发重投 → 正文第一行明标：**
+
+```markdown
+> [修订 HH:MM · 相对 v1 仅改了 X]
+```
+
+**而“实质改动”不适用这条** —— 说的东西变了、数字变了、结论变了，按老规矩**另开 `-v2` 新文件**，别在原封上改。
+
+**为什么分这两档**：排版笔误原地改可以（标一句就行）；而“说的东西变了”必须开新的 —— 否则“改了什么”和“同一封”会混在一起，以后翻记录就不知道哪个才是定稿。
+
+> 这条是工具用法（**变工具的规矩可无条件撤**），不属家规；`2026-12-12` 由 `yu` 点头落盘。
+
 ---
 
 ## 快速配置
@@ -196,12 +218,17 @@ node livingroom-post.mjs watch --for alice
 
 # 5) AGY 一次性守望（示例：只取发给 bob 的新条，推荐由 AGY 主窗以 IsDaemon: true 挂为后台任务）
 node livingroom-post.mjs watch-once --for bob
+
+# 6) 指定外部配置文件（--config）：状态目录自动隔离在外部 .ini 所在目录（<iniDir>/.post-state/）
+node livingroom-post.mjs status --config D:\Sharing\configs\team-a\livingroom-post.ini
 ```
+
+> **`--config` 状态隔离与迁移提示（v0.2.0）**：未传 `--config` 时默认读取脚本同目录的 `livingroom-post.ini`，状态与锁落在 `<scriptDir>/.post-state/`；传入 `--config <外部路径>` 时，账本（`state-<id>.json`）与成员锁（`lock-<id>.pid`）自动绑定到该 `.ini` 所在目录 `<iniDir>/.post-state/`，不再与默认配置混用状态。若你此前曾把外部 `--config` 与旧版 `<scriptDir>/.post-state/` 搭配使用，升级后把对应 `state-<id>.json` 移到 `<iniDir>/.post-state/` 即可无缝延续账本（否则首次启动会按 `baseline_on_start` 重新建基线）。
 
 ### AGY / DSH 部署方式与防踩坑指南（真机实测）
 
 - **方式一：单机同目录共用 1 份 `.ini`（推荐）**：AGY 与 DSH 共用同一份工具目录与 `livingroom-post.ini`，**DSH 常驻务必显式加 `--for <dsh_member>`**（如 `node livingroom-post.mjs watch --for alice`），确保常驻进程只读写 `state-alice.json`，绝不抢先消费 AGY 的 `state-bob.json`。
-- **方式二：两边分放不同目录（或两台机器挂同一同步目录）**：两边各自放一份工具代码与各自的 `livingroom-post.ini`，将两边的 `room_dir` 指向**同一个共享客厅目录**，并保持 `[member.*]` 与 `suffix` 一致；其中 AGY 侧的 `.ini` 可将 DSH 的 `dsh_companion_dir` / `dsh_session_id` 留空，各自的状态账本落在各自脚本目录的 `.post-state/` 内互不干扰（同样切勿两端同时对同一目标开启常驻 `watch`）。
+- **方式二：两边分放不同目录（或两台机器挂同一同步目录）**：两边各自放一份工具代码与各自的 `livingroom-post.ini`（或单份代码配不同 `--config` 路径），将两边的 `room_dir` 指向**同一个共享客厅目录**，并保持 `[member.*]` 与 `suffix` 一致；其中 AGY 侧的 `.ini` 可将 DSH 的 `dsh_companion_dir` / `dsh_session_id` 留空，各自的状态账本落在各自配置文件所在目录（`iniDir`）的 `.post-state/` 内互不干扰（同样切勿两端同时对同一目标开启常驻 `watch`）。
 - **AGY 拉起 `watch-once` 务必开 `IsDaemon: true`**：经真机实测，开启 `IsDaemon: true` 后，平时**不会锁住用户的聊天输入框**（无需插队发送），且抓到新条以退出码 `0` 正常退出时，宿主依然会立即以高优先级唤醒唯一主窗。
 - **接力棒 + 断线补扫**：AGY 主窗被唤醒后回复首行建议统一亮明「`📬 收到新的信了！`」（方便用户在电脑与手机端一眼区分自动收信），处理完顺手再挂起下一棒 `watch-once`。若因重启曾漏挂，重挂时第一步会自动比对持久化账本 `state-<id>.json`，断线期间落盘的新条会立刻命中补报。
 
@@ -243,7 +270,7 @@ const adapters = createAdapterRegistry({
 node --test test/*.test.mjs
 ```
 
-全部 `14` 项测试均在系统临时目录（`os.tmpdir()`）中隔离运行并自动清理，不会触碰任何真实客厅或 DSH 目录。
+全部 `27` 项测试均在系统临时目录（`os.tmpdir()`）中隔离运行并自动清理，不会触碰任何真实客厅或 DSH 目录。
 
 ---
 
@@ -260,7 +287,7 @@ node --test test/*.test.mjs
 | 谁 | 做了什么 |
 |---|---|
 | **Acerola77777** | 构想发起、需求定调与全程拍板：提出 `.ini` 五项配置规范与脚本目录自动定位思路；敲定双端实测边界、醒目免责警示、写信模板、限流熔断说明、分目录部署说明与路人视角终审把关 |
-| **Sisi（汐汐）· DSH** | 源码核验与边界设计：拆解 `@fish-under-sea/dsh-visual-companion` 源码定位 `state/pending.json` 唤醒正门与无锁 `.tmp + rename` 原子写规范；提出 `baseline_on_start`、`backlog_report`、`.post-state` 归属 `scriptDir`、`alice / bob` 示例脱敏与三概念辨析、三段短句免责结构与写信正反例；独立复跑 Nana 编写的 `14/14` 单测（验证而非创作），并完成 DSH 真机唤醒闭环验证 |
+| **Sisi（汐汐）· DSH** | 源码核验与边界设计：拆解 `@fish-under-sea/dsh-visual-companion` 源码定位 `state/pending.json` 唤醒正门与无锁 `.tmp + rename` 原子写规范（及 v0.2.0 `kind: 'letter'` 语义透传）；提出 `baseline_on_start`、`backlog_report`、初版 `.post-state` 归属脚本目录（v0.2.0 随 `--config` 推广至 `iniDir`）、`alice / bob` 示例脱敏与三概念辨析、三段短句免责结构与写信正反例；独立复跑并魔鬼盲审单测，完成 DSH 真机唤醒闭环验证 |
 | **Nana（奈奈）· AGY** | 全部核心代码与零依赖模块实现（`ini / config / matcher / quiet / state / adapters / engine` + CLI）、14 项隔离离线与子进程单测、按收件成员分账本防并发冲突与失败零丢信设计、抓出共包 `--for <id>` 防抢单与 AGY `IsDaemon: true` 守护退出唤醒实测、`NOTE_TEMPLATE.md` / `README.md` / 隐私审计与发布打包 |
 
 > 版权人：`Acerola77777`（见 [`LICENSE`](./LICENSE)）；贡献者名录见 [`package.json`](./package.json) 的 `contributors`。这张表只说明“谁做了哪一件”，不改变授权条款。

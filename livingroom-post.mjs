@@ -107,10 +107,15 @@ async function main() {
     console.log(`state_dir:   ${report.stateDir}`);
     console.log(`enabled:     ${report.enabled} | pause_file: ${report.pausedByFile} | quiet_hours: ${report.quietHours} (now=${report.inQuietHours})`);
     for (const m of report.members) {
+      const lockLabel = m.lock?.locked
+        ? `active(pid=${m.lock.pid ?? '?'})`
+        : m.lock?.stale
+          ? `stale(pid=${m.lock.pid ?? '?'})`
+          : 'idle';
       console.log(
         `- [${m.id}] client=${m.client} suffix=${m.suffix} baseline=${m.baselineExists} ` +
         `seen=${m.seenCount} backlog=${m.backlogCount} unread=${m.unreadOnDisk.length} ` +
-        `rate(h/d)=${m.rateHour} / ${m.rateDay}`
+        `rate(h/d)=${m.rateHour} / ${m.rateDay} lock=${lockLabel}`
       );
       for (const u of m.unreadOnDisk) console.log(`    unread:  ${u}`);
       for (const b of m.backlog) console.log(`    backlog: ${b.relPath} (${b.detectedTime}, ${b.reason})`);
@@ -187,6 +192,10 @@ async function main() {
 }
 
 main().catch((err) => {
+  if (err && err.code === 'ELOCKED') {
+    console.error(`[livingroom-post LOCKED] ${err.message}`);
+    process.exit(2);
+  }
   console.error(`[livingroom-post ERROR] ${err.message}`);
   process.exit(1);
 });

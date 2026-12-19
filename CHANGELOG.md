@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.2.0 (2026-12-19)
+
+并发防重入成员锁与单调时钟防墙钟回拨升级版本 —— 面向双端长期并行守望实战打磨，彻底消除单全局锁冲突、PID 复用误杀与系统时间跳变卡死隐患。
+
+### 新增与优化
+- **按收件成员独立分锁（`lib/lock.mjs`）**：
+  - 锁文件落于 `<iniDir>/.post-state/lock-<id>.pid`，采用内核 `wx` 原子建锁，保证不同成员（如 `--for alice` 与 `--for bob`）并行运行零冲突；
+  - 引入 Windows CIM 命令行 `--for <member>` 精确核验与 token 归属校验，杜绝 OS PID 复用误认无关进程、前缀子串误匹配及误删他人锁文件；
+  - **成员 ID 严格校验与防撞锁双保险**：`lib/config.mjs` 强制 `[member.<id>]` 仅允许 `[A-Za-z0-9._-]+`；底层 `getMemberLockPath` 对绕过配置层传入的特殊字符 ID 落入独立 `~` 命名空间（`lock-<safeId>~<sha256_12>.pid`），与任意合法 ID 文件名数学上永不相交，彻底杜绝撞锁与互判 stale 抢锁；
+  - 自动安全回收死进程陈旧锁，并在 `status` 只读体检中直观展示各成员当前锁状态；进程中止（`AbortSignal` / `SIGINT` / `SIGTERM`，含调用前预中止：不拿锁、不补扫、零投递立即优雅退出）均零 `ReferenceError` 且 100% 释放成员锁。
+- **DSH 视觉伴侣语义透传（`lib/adapters.mjs`）**：
+  - `deliverToDsh` 写入 `state/pending.json` 新增 `kind: 'letter'` 字段，使 `@fish-under-sea/dsh-visual-companion` 渲染层能够原样透传伙伴来信文本，避免套上“用户在页面选好、无需再问”的页面交互授权外壳（向后兼容不识别 `kind` 的旧版本）。
+- **单调时钟防墙钟回拨（`lib/engine.mjs` / `lib/quiet.mjs`）**：
+  - `SlidingBatchDebouncer` 的滑动宽限期与 `maxWaitMs` 硬截断切至单调时钟（`performance.now()`），并引入 `MonotonicRateGuard` 免疫 NTP 校时或手动调钟回拨导致的挂死；
+  - 补齐可观测触发统计字段，便于排查极端批处理时延。
+- **`--config` 状态目录严格隔离与文档补齐（`lib/config.mjs` / `README.md`）**：
+  - 修复指定外部 `--config <path>` 时状态目录仍落回脚本默认目录的边界问题，统一将 `.post-state/` 绑定至 `iniDir`；
+  - `README.md` 同步更新 `iniDir` 状态目录口径、新增 `--config` 用法与迁移说明、成员 ID 命名约束以及「⑤ 重投怎么标」写信指引。
+
+### 测试
+- 新增 10 条离线与真实双子进程并发回归测试（`Test 18–27`：命令行成员边界校验、陈旧锁回收、同成员互斥与跨成员并行、token 归属防误删、单调时钟 `maxWaitMs` 统计、Abort 自动释锁、预中止 `AbortSignal` 零异常、非法 ID 拒止与底层哈希防撞锁、以及 `deliverToDsh` `kind: 'letter'` 校验），全部 **`27/27`** 全绿。
+
 ## v0.1.1 (2026-12-05)
 
 常驻守望可靠性与性能热修版本 —— 针对真机高密度运行中暴露的常驻漏投、长时间 `busy` 阻塞与防抖饥饿风险完成四项根治修复。

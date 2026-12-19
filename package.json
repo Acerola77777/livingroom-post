@@ -1,7 +1,7 @@
 {
   "name": "livingroom-post",
-  "version": "0.1.1",
-  "description": "零外部依赖的本地共享 Markdown 客厅自动小邮差：基于 .ini 配置、脚本目录锚定、滑动宽限期与幂等指纹账本，实测打通 Windows + Node 20+ 下的 AGY / DSH 双端自动传信。",
+  "version": "0.2.0",
+  "description": "零外部依赖的本地共享 Markdown 客厅自动小邮差：基于 .ini 配置、脚本目录锚定、成员级原子锁、单调时钟滑动宽限期与幂等指纹账本，实测打通 Windows + Node 20+ 下的 AGY / DSH 双端自动传信。",
   "type": "module",
   "main": "./lib/engine.mjs",
   "bin": {
@@ -11,6 +11,7 @@
     ".": "./lib/engine.mjs",
     "./adapters": "./lib/adapters.mjs",
     "./config": "./lib/config.mjs",
+    "./lock": "./lib/lock.mjs",
     "./package.json": "./package.json"
   },
   "engines": {
@@ -56,7 +57,7 @@
       "network": [],
       "filesystem": [
         "read-only: configured living room directory (whitelist suffixes only)",
-        "read-write: <scriptDir>/.post-state/ (per-recipient state-<id>.json & watcher-paused.log)",
+        "read-write: <iniDir>/.post-state/ (per-recipient state-<id>.json, lock-<id>.pid & watcher-paused.log)",
         "read-write (DSH adapter only): <dsh_companion_dir>/state/pending.json via atomic .tmp + rename"
       ]
     },
