@@ -2,6 +2,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from './lib/config.mjs';
+import { acquireMemberLocks } from './lib/lock.mjs';
 import {
   ensureMemberBaseline,
   processTargetBatch,
@@ -87,13 +88,30 @@ async function main() {
 
   if (command === 'init-baseline') {
     const targets = selectTargetMembers(config, flags.forMember);
-    printStartupBanner(config, targets, log);
-    const out = [];
-    for (const targetMember of targets) {
-      const res = await ensureMemberBaseline({ config, targetMember, log, forceRebuild: true });
-      out.push({ id: targetMember.id, baselineCount: res.count });
+    const lockHandle = !flags.dryRun
+      ? acquireMemberLocks(
+          config.stateDir,
+          targets.map((t) => t.id),
+          { mode: 'init-baseline', log }
+        )
+      : null;
+    try {
+      printStartupBanner(config, targets, log);
+      const out = [];
+      for (const targetMember of targets) {
+        const res = await ensureMemberBaseline({
+          config,
+          targetMember,
+          log,
+          forceRebuild: true,
+          dryRun: flags.dryRun,
+        });
+        out.push({ id: targetMember.id, baselineCount: res.count, dryRun: flags.dryRun });
+      }
+      if (flags.json) console.log(JSON.stringify(out, null, 2));
+    } finally {
+      if (lockHandle) lockHandle.release();
     }
-    if (flags.json) console.log(JSON.stringify(out, null, 2));
     return;
   }
 
@@ -125,22 +143,33 @@ async function main() {
 
   if (command === 'scan') {
     const targets = selectTargetMembers(config, flags.forMember);
-    printStartupBanner(config, targets, log);
-    const results = [];
-    for (const targetMember of targets) {
-      const res = await processTargetBatch({
-        config,
-        targetMember,
-        candidateRelPaths: null,
-        dryRun: flags.dryRun,
-        log,
-      });
-      results.push(res);
-      if (!flags.json && res.action === 'delivered' && targetMember.client === 'AGY') {
-        console.log('\n' + res.delivery.text + '\n');
+    const lockHandle = !flags.dryRun
+      ? acquireMemberLocks(
+          config.stateDir,
+          targets.map((t) => t.id),
+          { mode: 'scan', log }
+        )
+      : null;
+    try {
+      printStartupBanner(config, targets, log);
+      const results = [];
+      for (const targetMember of targets) {
+        const res = await processTargetBatch({
+          config,
+          targetMember,
+          candidateRelPaths: null,
+          dryRun: flags.dryRun,
+          log,
+        });
+        results.push(res);
+        if (!flags.json && res.action === 'delivered' && targetMember.client === 'AGY') {
+          console.log('\n' + res.delivery.text + '\n');
+        }
       }
+      if (flags.json) console.log(JSON.stringify(results, null, 2));
+    } finally {
+      if (lockHandle) lockHandle.release();
     }
-    if (flags.json) console.log(JSON.stringify(results, null, 2));
     return;
   }
 

@@ -56,7 +56,7 @@ node livingroom-post.mjs scan --dry-run                   # ④ 演练检查（�
 
 | 核验项 | 状态 | 实测方式 |
 |---|---|---|
-| 离线单元与 CLI 集成测试 | ✅ `27/27` | `node --test test/livingroom-post.test.mjs`（`os.tmpdir()` 完全隔离，含 `fs.watch`、跨 `cwd`、双子进程成员锁、预中止 Abort、防 ID 撞锁、单调时钟与 `kind: 'letter'` 校验） |
+| 离线单元与 CLI 集成测试 | ✅ `47/47` | `node --test test/livingroom-post.test.mjs`（`os.tmpdir()` 完全隔离，覆盖默认根目录部署、`fs.watch`、跨 `cwd`、双子进程成员锁、`scan/init-baseline` 锁保护、TOCTOU/单调互斥超时/故障注入、Abort 在途排空、单调时钟与零轮询解封、目录联接迁移与 DSH 真实消费端不删文件连发校验） |
 | `→ DSH` 真实唤醒闭环 | ✅ 真机通过 | `watch --for alice` 8 秒防抖 → `.tmp + rename` 原子写 `state/pending.json`（无残留 `.tmp`）→ 实测 `wakes=1, agent.followup` 唤醒读条 |
 | `→ AGY` 真实唤醒闭环 | ✅ 真机通过 | 主窗以 `IsDaemon: true` 挂起 `watch-once --for bob`：平时不锁用户输入栏、0 模型消耗，落新条 8 秒后正常退出码 `0` 并自动高优先级唤醒主窗 |
 | 首启基线防刷屏（`baseline_on_start`） | ✅ 真机通过 | 首次 `init-baseline` 录入 45+ 份历史条子，0 误推 |
@@ -71,8 +71,8 @@ node livingroom-post.mjs scan --dry-run                   # ④ 演练检查（�
    - 启动时通过 `import.meta.url` 锁定脚本自身目录（`scriptDir`），**彻底不受终端当前工作目录（`cwd`）影响**；
    - 强制校验同目录 `livingroom-post.ini` 存在，缺失直接报错退出；
    - `.ini` 默认**不填 `room_dir`**（缺省即 `scriptDir`，直接放到客厅根目录即可零路径配置开跑）；若把本工程收在共享目录子目录（如 `packages/livingroom-post/`），取消注释写一行相对路径 `room_dir = ../..` 即可；
-   - 状态目录 `.post-state/` **落在生效配置文件所在目录（`iniDir/.post-state/`；默认同 `scriptDir/.post-state/`，通过 `--config <path>` 指定外部配置时自动落在该 `.ini` 所在目录实现状态隔离）**，并按收件成员独立分文件（`state-<id>.json` 与 `lock-<id>.pid`），既不污染客厅根目录、防双进程并发写冲突，也不会因调整 `room_dir` 导致相对路径账本失效；同时代码**自动无条件跳过 `scriptDir` 自身**，零无用扫描、绝不自触发。
-   - **成员 ID 命名规则**：`[member.<id>]` 的 `<id>` 仅允许 ASCII 字母、数字、点、下划线与连字符（`[A-Za-z0-9._-]+`），避免锁文件名碰撞与跨平台命令行编码歧义。
+   - 状态目录 `.post-state/` **落在生效配置文件所在目录（`iniDir/.post-state/`；默认同 `scriptDir/.post-state/`，通过 `--config <path>` 指定外部配置时自动落在该 `.ini` 所在目录；同目录存在多份不同文件名配置如 `a.ini` / `b.ini` 时自动按 `<stem>-<hash8>` 隔离子目录）**，并按收件成员独立分文件（`state-<id>.json` 与 `lock-<id>.pid`）；工具放在客厅子目录时整棵跳过 `scriptDir`，直接放在客厅根目录时自动仅排除工具自身源码/文档与 `.post-state/`，零无用扫描、绝不自触发。
+   - **成员 ID 命名规则**：`[member.<id>]` 的 `<id>` 仅允许 ASCII 字母、数字、点、下划线与连字符（`[A-Za-z0-9._-]+`），上限 `64` 字符，且禁止仅大小写不同的成员 ID（防 Windows NTFS 折叠冲突）与系统保留名。
 2. **首次启动基线保护（`baseline_on_start = true`）**
    - 状态账本不存在时，仅扫描现有客厅白名单文件录指纹建账、**绝不推送历史旧条**；
    - 启动时打印实际盯住的绝对路径与建账数，盯错目录当场可见。
@@ -83,7 +83,7 @@ node livingroom-post.mjs scan --dry-run                   # ④ 演练检查（�
    - 支持跨午夜静默期（默认 `23:00-08:00`）、客厅根目录放置 `PAUSE_WATCHER` 一键暂停，以及每小时/每日限流熔断（防意外乒乓互推）；
    - 拦截下来的条子全部记入积压与 `.post-state/watcher-paused.log`，恢复或下次唤醒时第一行自带**文件名 + 时间清单**（`backlog_report = filenames`，可选 `count`），绝不静默丢信；投递失败时绝不提前标已读或清积压。
 5. **双向正门适配（不拆魂）**
-   - **`→ DSH`**：向 `dsh_companion_dir/state/pending.json` 执行同目录 `.tmp + rename` 无锁原子写入（严格只写 `ts`、`text` 与可选 `sessionId`）；
+   - **`→ DSH`**：向 `dsh_companion_dir/state/pending.json` 执行同目录 `.tmp + rename` 无锁原子写入（写 `ts`、`kind: 'letter'`、`text` 与可选 `sessionId`，并保证 `ts` 相对旧值严格递增）；**已知边界**：上游 `@fish-under-sea/dsh-visual-companion` 采用无回执单槽模型（消费后不删除 `pending.json`，靠内存 fingerprint 去重），故正常同批新信依赖 `grace_seconds`（默认 8 秒）合并为单次写入，若在上游尚未读走上一批新信或尚未消费的用户页面选择的极短窗口内落入下一批，后写会覆盖前写；
    - **`→ AGY`**：提供 `watch-once --for <id>` 一次性守望模式——抓到一批新条打印清单即优雅退出，由宿主自动唤醒唯一主窗。
 
 ### 限流熔断与自动补报说明（防误判“没推送”）
@@ -270,7 +270,7 @@ const adapters = createAdapterRegistry({
 node --test test/*.test.mjs
 ```
 
-全部 `27` 项测试均在系统临时目录（`os.tmpdir()`）中隔离运行并自动清理，不会触碰任何真实客厅或 DSH 目录。
+全部 `47` 项测试均在系统临时目录（`os.tmpdir()`）中隔离运行并自动清理，不会触碰任何真实客厅或 DSH 目录。
 
 ---
 
